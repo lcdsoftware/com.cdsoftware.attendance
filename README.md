@@ -23,8 +23,8 @@ iDempiere attendance management extension for employee shifts, biometric marking
 ## Prerequisites
 
 - Java 17, commands `java` and `javac`.
-- iDempiere 12
-- `com.cdsoftware.payroll` 12.0.0
+- iDempiere 13
+- `com.cdsoftware.payroll` 13.x
 - `com.cdsoftware.pluginconfig` 12.x
 
 ## Features/Documentation
@@ -182,13 +182,19 @@ The remaining annotated process classes have no matching class entry in these bu
 
 ## Instructions
 
-1. Install the iDempiere 12 dependencies listed above and deploy the `com.cdsoftware.attendance` bundle using Java 17.
+1. Install the iDempiere 13 dependencies listed above and deploy the `com.cdsoftware.attendance` bundle using Java 17.
 2. Refresh or restart the OSGi runtime. The bundle uses `Incremental2PackActivator`; verify the import results for the packaged dictionary updates and resolve any import errors before use.
 3. Verify process class names, parameter definitions and role access in the installed dictionary, including the legacy class name documented above.
 4. Configure employees, shifts, dated assignments, calendars and the payroll concepts used by the selected process. Several legacy paths contain fixed record IDs; check their applicability to the target client.
 5. Select the importer matching the source format. Directory and REST imports can populate `I_Attendance`; run `ImportAttendanceFromI_Attendance` to convert staging records. Attachment and Bioadmin importers can create attendance lines directly.
 6. Review attendance lines, generate missing dates when needed, and run the appropriate payroll calculation process. Review the resulting payroll attributes before continuing payroll processing. `CompleteAttendance` is unfinished and is not part of this operational sequence.
 7. For REST import, review the implementation's authentication/context configuration before enabling it; `CDS_AT_BASE_URL` and device selection configure only part of the connection.
+
+### Jenkins build for iDempiere 13
+
+The Compile stage uses the official source image `idempiereofficial/idempiere:source-release-13.0` for Linux AMD64. The Jenkinsfile pins manifest digest `sha256:9ecd5a58f5e776b2d2a4f27c210aedd9d730fd306af27f9664f6b5dbb91ca80a`. Docker Hub reports Eclipse Temurin 17, Maven 3.9.6, and the iDempiere `release-13` source checkout at `/source/idempiere`. [Docker Hub image details](https://hub.docker.com/layers/idempiereofficial/idempiere/source-release-13.0/images/sha256-9ecd5a58f5e776b2d2a4f27c210aedd9d730fd306af27f9664f6b5dbb91ca80a) · [Official Dockerfile](https://github.com/idempiere/idempiere-docker/blob/master/source-release-13/Dockerfile)
+
+Jenkins uses the `13.0` target-platform builder at commit `058167d5491be16288e1431ea58758bd35244a22`. It verifies the SHA-256 checksums of the Payroll 13.0.0.2 and PluginConfig 12.0.0.29 bundles and their pinned dependencies, runs the test fragment, and archives the Attendance JAR. The Archive Readme stage publishes the HTML copy of this file.
 
 ## Extra Links
 
