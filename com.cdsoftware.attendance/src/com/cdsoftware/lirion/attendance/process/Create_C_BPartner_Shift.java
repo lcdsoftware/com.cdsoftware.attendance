@@ -134,7 +134,7 @@ public class Create_C_BPartner_Shift extends CustomProcess {
      * 
      * @return Array of unique Business Partner IDs.
      */
-    private int[] getBPartnerIDsFromGH_Shifts_RG() {
+    private int[] getBPartnerIDsFromGHShiftsRG() {
         // Use the correct model X_GH_Shifts_RG_Line
         List<X_GH_Shifts_RG_Line> shiftsRGList = new Query(Env.getCtx(), X_GH_Shifts_RG_Line.Table_Name, "GH_Shifts_RG_ID = ?", get_TrxName())
                 .setParameters(p_GH_Shifts_RG_ID)
