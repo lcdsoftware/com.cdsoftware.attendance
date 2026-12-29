@@ -24,8 +24,8 @@ iDempiere attendance management extension for employee shifts, biometric marking
 
 - Java 17, commands `java` and `javac`.
 - iDempiere 13
-- `com.cdsoftware.payroll` 13.x
-- `com.cdsoftware.pluginconfig` 12.x
+- `com.cdsoftware.payroll` ([13.0.0,14.0.0))
+- `com.cdsoftware.pluginconfig` ([12.0.0,13.0.0))
 
 ## Features/Documentation
 
@@ -54,9 +54,9 @@ com.cdsoftware.attendance/src
                 │   └── ProcessFactory.java
                 ├── model
                 │   ├── I_GH_Shifts.java
-                │   ├── I_GH_ShiftsLine.java
                 │   ├── I_GH_Shifts_RG.java
                 │   ├── I_GH_Shifts_RG_Line.java
+                │   ├── I_GH_ShiftsLine.java
                 │   ├── I_HR_Attendance.java
                 │   ├── I_HR_AttendanceDevices.java
                 │   ├── I_HR_AttendanceLine.java
@@ -71,9 +71,9 @@ com.cdsoftware.attendance/src
                 │   ├── MIAttendance.java
                 │   ├── MMarking.java
                 │   ├── X_GH_Shifts.java
-                │   ├── X_GH_ShiftsLine.java
                 │   ├── X_GH_Shifts_RG.java
                 │   ├── X_GH_Shifts_RG_Line.java
+                │   ├── X_GH_ShiftsLine.java
                 │   ├── X_HR_Attendance.java
                 │   ├── X_HR_AttendanceDevices.java
                 │   ├── X_HR_AttendanceLine.java
@@ -82,6 +82,9 @@ com.cdsoftware.attendance/src
                 │   └── X_I_Marking.java
                 ├── process
                 │   ├── AddMissingDates.java
+                │   ├── AttendanceImportContext.java
+                │   ├── AttendanceMarkTimeMapper.java
+                │   ├── AttendanceRestConfig.java
                 │   ├── CalculateExtraHour.java
                 │   ├── CompleteAttendance.java
                 │   ├── Create_C_BPartner_Shift.java
@@ -91,8 +94,8 @@ com.cdsoftware.attendance/src
                 │   ├── ImportAttendanceFromAttachment.java
                 │   ├── ImportAttendanceFromAttachmentBioadmin.java
                 │   ├── ImportAttendanceFromAttachmentITAS.java
-                │   ├── ImportAttendanceFromAttachmentZKTeco.java
                 │   ├── ImportAttendanceFromAttachmentzk.java
+                │   ├── ImportAttendanceFromAttachmentZKTeco.java
                 │   ├── ImportAttendanceFromFile.java
                 │   ├── ImportAttendanceFromI_Attendance.java
                 │   ├── ImportAttendanceFromServerREST.java
@@ -108,6 +111,11 @@ com.cdsoftware.attendance.test/src
     └── cdsoftware
         └── lirion
             └── attendance
+                ├── process
+                │   ├── AttendanceImportContextTest.java
+                │   ├── AttendanceMarkTimeMapperTest.java
+                │   ├── AttendanceRestConfigTest.java
+                │   └── ImportAttendanceFromAttachmentBioadminTest.java
                 ├── test
                 │   ├── assertion
                 │   │   └── Annotations.java
@@ -135,19 +143,24 @@ Parameters below describe what the Java implementation reads and needs. Actual m
 | `ImportAttendanceBioadmin` | Import Bioadmin directory files. | No named parameters; requires files under `ATTENDANCE_FILE_LOCATION`. | Parses supported layouts, resolves employees and writes attendance headers/lines. Uses format-specific file handling and renames processed files. |
 | `ImportAttendanceBioadminClkCode` | Import Bioadmin using clock codes. | No named parameters; requires `ATTENDANCE_FILE_LOCATION` and employee clock-code mappings. | Resolves device clock codes to employees, creates attendance headers/lines and renames processed files. |
 | `ImportAttendanceFromAttachment` | Import the supported delimited attendance layout. | No named parameters; attachment required on the current record. | Parses employee/date/time columns and creates attendance headers/lines. The column layout is implemented in the importer. |
-| `ImportAttendanceFromAttachmentBioadmin` | Import configurable Bioadmin attachments. | Attachment required. Layout options: `DateTimeFormat`, `FormatType`, `HasHeader`, `bpIndex`, `dateIndex`, `HasHoursColumns`, `Hour1Index`, `Hour2Index`, `Hour3Index`, `Hour4Index`; use values matching the input file. | Supports timestamp rows and separate hour columns, groups employee/date entries, applies its configured time-block filtering and writes attendance lines. Includes file archival handling. |
+| `ImportAttendanceFromAttachmentBioadmin` | Import configurable Bioadmin attachments. | Attachment required. Layout options: `DateTimeFormat`, `FormatType`, `HasHeader`, `bpIndex`, `dateIndex`, `HasHoursColumns`, `Hour1Index`, `Hour2Index`, `Hour3Index`, `Hour4Index`; use values matching the input file. | Supports timestamp rows and separate hour columns, groups employee/date entries, applies its configured time-block filtering and writes attendance lines. Uses import-context and time-mapping helpers to merge markings; includes file archival handling. |
 | `ImportAttendanceFromAttachmentITAS` | Import ITAS attachments. | No named parameters; supported ITAS attachment required. | Parses employee/date/time fields into attendance lines and reports created and ignored row counts. |
 | `ImportAttendanceFromAttachmentZKTeco` | Import ZKTeco attachments. | Attachment and valid `DateTimeFormat` / `DateFormat` required; optional `HasHeader` defaults to false. | Groups parsed employee/date entries into attendance lines with up to four time values. |
 | `ImportAttendanceFromAttachmentzk` | Import legacy ZK attachments. | No named parameters; supported attachment required. | Parses the legacy layout and populates attendance data using its interface and attendance models. |
 | `ImportAttendanceFromFile` | Stage server-directory CSV data. | `File_Directory` must identify a readable directory. | Reads CSV files and saves `I_Attendance` records for subsequent interface import. |
 | `ImportAttendanceFromI_Attendance` | Convert interface rows into attendance. | Optional `Device_Name` filter; eligible `I_Attendance` records required. | Creates attendance headers/lines, updates interface records and can create missing employee or device records as implemented. |
-| `ImportAttendanceFromServerREST` | Stage attendance downloaded through REST. | Optional `HR_AttendanceDevices_ID` selects the device serial; URL comes from `CDS_AT_BASE_URL`; no fallback. | Authenticates and saves remote rows into `I_Attendance`. Requires explicit integration account, context, HTTPS URL and protected runtime secret; see [secure configuration](docs/attendance-rest-security.md). |
+| `ImportAttendanceFromServerREST` | Stage attendance downloaded through REST. | Optional `HR_AttendanceDevices_ID`; otherwise configure `CDS_AT_REST_DEVICE_SN`. Explicit HTTPS endpoint, user, remote context, and protected secret are required. | Validates local scope, authenticates with the configured integration account, and stages the selected device's remote markings in `I_Attendance`. See [secure configuration](docs/attendance-rest-security.md). |
 | `ProcessAttendance` | Calculate absence and extra-hour payroll attributes. | Current attendance header with `DateFrom` and `DateTo`; optional `C_BPartner_ID`. | Deletes existing `HR_Attribute` records linked to that attendance/client (and employee when selected), then evaluates existing attendance lines against shifts, holidays and rest days. Writes absence attributes and invokes extra-hour calculation. |
 | `ProcessAttendanceBioadmin` | Evaluate time differences in Bioadmin attendance lines. | Current attendance header with a date range; optional `C_BPartner_ID`. | Evaluates existing lines against shifts and updates time differences. Payroll absence writes, prior-attribute deletion and the extra-hour invocation are commented out in the execution path; this variant does not generate those payroll results. |
+| `AttendanceImportContext` | Internal import helper (not an executable process). | Existing header or automatic header supplier. | Tracks attendance header creation and counts created or updated lines. |
+| `AttendanceMarkTimeMapper` | Internal time mapping helper (not an executable process). | Timestamp collections and optional blackout interval. | Maps marks into up to four time fields and merges newly imported times with stored daily marks. |
+| `AttendanceRestConfig` | Internal REST configuration helper (not an executable process). | Local client and configured runtime values. | Requires an HTTPS endpoint, remote context and a tenant-scoped secret reference; validates configuration and encodes the device filter. |
 
 ### Events
 
-`EventFactory` scans `com.cdsoftware.lirion.attendance.event`, but this source tree contains no concrete event handlers. Its OSGi descriptor registers the component; it is not a 2Pack.
+| Target model / table | Event timing / topic | Functional rule and objective |
+| --- | --- | --- |
+| None declared | No concrete event handler | The EventFactory registers component discovery; the current source tree has no concrete event handler. |
 
 ### Callouts
 
@@ -167,7 +180,7 @@ Parameters below describe what the Java implementation reads and needs. Actual m
 
 ### Application Dictionary Metadata (2Pack)
 
-These are the six packages currently included under the plugin's `META-INF` directory. Their historical package versions differ from the bundle version.
+The six deployment packages under `META-INF` contain the current dictionary updates. Their package versions differ from the bundle version. Historical packages in `OLD_2Packs` are retained for reference and should not be reinstalled automatically.
 
 | Package | Purpose and dictionary content |
 | --- | --- |
@@ -180,6 +193,30 @@ These are the six packages currently included under the plugin's `META-INF` dire
 
 The remaining annotated process classes have no matching class entry in these bundled `PackOut.xml` files. Check existing dictionary registration or configure it explicitly before exposing them to users. `OSGI-INF/*.xml` files register components, and the test fragment's `xml-invoice.xml` is a test resource; neither belongs in the 2Pack inventory.
 
+| Archived package (reference only) | Verified top-level dictionary content |
+| --- | --- |
+| `2Pack_2.0.0.zip` | columns, elements, entity type, menus and linked dictionary records. |
+| `2Pack_2.0.2.zip` | menus and linked dictionary records. |
+| `2Pack_2.0.5.zip` | messages, processes. |
+| `2Pack_2.0.6.zip` | references. |
+| `2Pack_2.0.7.zip` | menus and linked dictionary records, SQL statements. |
+| `2Pack_2.0.8.zip` | menus and linked dictionary records. |
+| `2Pack_2.0.9.zip` | menus and linked dictionary records. |
+| `2Pack_2.1.0.zip` | menus and linked dictionary records. |
+| `2Pack_2.1.1.zip` | columns, menus and linked dictionary records. |
+| `2Pack_2.1.2.zip` | columns, elements, fields, tabs. |
+| `2Pack_2.1.3.zip` | menus and linked dictionary records. |
+| `2Pack_2.1.4_OrdernarMenu.zip` | menus and linked dictionary records, SQL statements. |
+| `2Pack_2.1.6_RequestType.zip` | columns, elements, fields, menus and linked dictionary records, validation rules. |
+| `2Pack_2.1.7.zip` | menus and linked dictionary records. |
+| `2Pack_2.1.8_UpdateReports.zip` | attachments, processes, SQL statements. |
+| `2Pack_3.0.0.zip` | entity type, menus and linked dictionary records, SQL statements. |
+| `2Pack_3.0.1_TablaIAccessControl.zip` | SQL statements. |
+| `2Pack_3.0.2.zip` | menus and linked dictionary records. |
+| `2Pack_3.0.3.zip` | entity type, menus and linked dictionary records, plugin configuration, plugin configuration lines. |
+| `2Pack_3.0.4_UpdateProcessParameter.zip` | processes. |
+| `2Pack_3.0.5.zip` | entity type, menus and linked dictionary records, package definitions. |
+
 ## Instructions
 
 1. Install the iDempiere 13 dependencies listed above and deploy the `com.cdsoftware.attendance` bundle using Java 17.
@@ -188,20 +225,9 @@ The remaining annotated process classes have no matching class entry in these bu
 4. Configure employees, shifts, dated assignments, calendars and the payroll concepts used by the selected process. Several legacy paths contain fixed record IDs; check their applicability to the target client.
 5. Select the importer matching the source format. Directory and REST imports can populate `I_Attendance`; run `ImportAttendanceFromI_Attendance` to convert staging records. Attachment and Bioadmin importers can create attendance lines directly.
 6. Review attendance lines, generate missing dates when needed, and run the appropriate payroll calculation process. Review the resulting payroll attributes before continuing payroll processing. `CompleteAttendance` is unfinished and is not part of this operational sequence.
-7. For REST import, configure the integration using [secure configuration](docs/attendance-rest-security.md); the process refuses incomplete configuration.
-
-### Jenkins build for iDempiere 13
-
-The Compile stage uses the official source image `idempiereofficial/idempiere:source-release-13.0` for Linux AMD64. The Jenkinsfile pins manifest digest `sha256:9ecd5a58f5e776b2d2a4f27c210aedd9d730fd306af27f9664f6b5dbb91ca80a`. Docker Hub reports Eclipse Temurin 17, Maven 3.9.6, and the iDempiere `release-13` source checkout at `/source/idempiere`. [Docker Hub image details](https://hub.docker.com/layers/idempiereofficial/idempiere/source-release-13.0/images/sha256-9ecd5a58f5e776b2d2a4f27c210aedd9d730fd306af27f9664f6b5dbb91ca80a) · [Official Dockerfile](https://github.com/idempiere/idempiere-docker/blob/master/source-release-13/Dockerfile)
-
-Jenkins uses the `13.0` target-platform builder at commit `058167d5491be16288e1431ea58758bd35244a22`. It verifies the SHA-256 checksums of the Payroll 13.0.0.2 and PluginConfig 12.0.0.29 bundles and their pinned dependencies, runs the test fragment, and archives the Attendance JAR. The Archive Readme stage publishes the HTML copy of this file.
+7. For REST import, set `CDS_AT_BASE_URL`, integration username, client, role, organization, warehouse, language, and device in System Configurator. Store the password separately in a protected runtime environment variable and configure only its reference. Follow the [secure REST configuration guide](docs/attendance-rest-security.md). The process refuses incomplete configuration.
 
 ## Extra Links
 
 - [iDempiere](https://www.idempiere.org/)
 - [Casa del Software](https://www.casadelsoftware.com/)
-
-
-## REST seguro / Secure REST configuration
-
-La integración requiere una cuenta de servicio, URL HTTPS, contexto remoto y secreto protegido configurados explícitamente. Consulte [configuración segura del proceso REST](docs/attendance-rest-security.md). No inventar datos ni habilitar SuperUser.
