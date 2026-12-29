@@ -141,7 +141,7 @@ Parameters below describe what the Java implementation reads and needs. Actual m
 | `ImportAttendanceFromAttachmentzk` | Import legacy ZK attachments. | No named parameters; supported attachment required. | Parses the legacy layout and populates attendance data using its interface and attendance models. |
 | `ImportAttendanceFromFile` | Stage server-directory CSV data. | `File_Directory` must identify a readable directory. | Reads CSV files and saves `I_Attendance` records for subsequent interface import. |
 | `ImportAttendanceFromI_Attendance` | Convert interface rows into attendance. | Optional `Device_Name` filter; eligible `I_Attendance` records required. | Creates attendance headers/lines, updates interface records and can create missing employee or device records as implemented. |
-| `ImportAttendanceFromServerREST` | Stage attendance downloaded through REST. | Optional `HR_AttendanceDevices_ID` selects the device serial; URL comes from `CDS_AT_BASE_URL` or a fallback. | Authenticates and saves remote rows into `I_Attendance`. Authentication and context values are hardcoded in this version; device metadata alone does not configure the connection. |
+| `ImportAttendanceFromServerREST` | Stage attendance downloaded through REST. | Optional `HR_AttendanceDevices_ID` selects the device serial; URL comes from `CDS_AT_BASE_URL`; no fallback. | Authenticates and saves remote rows into `I_Attendance`. Requires explicit integration account, context, HTTPS URL and protected runtime secret; see [secure configuration](docs/attendance-rest-security.md). |
 | `ProcessAttendance` | Calculate absence and extra-hour payroll attributes. | Current attendance header with `DateFrom` and `DateTo`; optional `C_BPartner_ID`. | Deletes existing `HR_Attribute` records linked to that attendance/client (and employee when selected), then evaluates existing attendance lines against shifts, holidays and rest days. Writes absence attributes and invokes extra-hour calculation. |
 | `ProcessAttendanceBioadmin` | Evaluate time differences in Bioadmin attendance lines. | Current attendance header with a date range; optional `C_BPartner_ID`. | Evaluates existing lines against shifts and updates time differences. Payroll absence writes, prior-attribute deletion and the extra-hour invocation are commented out in the execution path; this variant does not generate those payroll results. |
 
@@ -188,7 +188,7 @@ The remaining annotated process classes have no matching class entry in these bu
 4. Configure employees, shifts, dated assignments, calendars and the payroll concepts used by the selected process. Several legacy paths contain fixed record IDs; check their applicability to the target client.
 5. Select the importer matching the source format. Directory and REST imports can populate `I_Attendance`; run `ImportAttendanceFromI_Attendance` to convert staging records. Attachment and Bioadmin importers can create attendance lines directly.
 6. Review attendance lines, generate missing dates when needed, and run the appropriate payroll calculation process. Review the resulting payroll attributes before continuing payroll processing. `CompleteAttendance` is unfinished and is not part of this operational sequence.
-7. For REST import, review the implementation's authentication/context configuration before enabling it; `CDS_AT_BASE_URL` and device selection configure only part of the connection.
+7. For REST import, configure the integration using [secure configuration](docs/attendance-rest-security.md); the process refuses incomplete configuration.
 
 ### Jenkins build for iDempiere 13
 
@@ -200,3 +200,8 @@ Jenkins uses the `13.0` target-platform builder at commit `058167d5491be16288e14
 
 - [iDempiere](https://www.idempiere.org/)
 - [Casa del Software](https://www.casadelsoftware.com/)
+
+
+## REST seguro / Secure REST configuration
+
+La integración requiere una cuenta de servicio, URL HTTPS, contexto remoto y secreto protegido configurados explícitamente. Consulte [configuración segura del proceso REST](docs/attendance-rest-security.md). No inventar datos ni habilitar SuperUser.

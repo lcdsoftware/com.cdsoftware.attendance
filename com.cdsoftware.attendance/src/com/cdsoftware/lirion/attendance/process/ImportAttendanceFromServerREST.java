@@ -28,300 +28,195 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.TimeZone;
-import java.util.logging.Level;
 
-import org.adempiere.base.annotation.Process;
+import org.compiere.model.MRole;
 import org.compiere.model.MSysConfig;
 import org.compiere.process.ProcessInfoParameter;
 import org.compiere.process.SvrProcess;
-import org.compiere.util.DB;
 import org.compiere.util.Env;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import com.cdsoftware.lirion.attendance.model.X_HR_AttendanceDevices;
 import com.cdsoftware.lirion.attendance.model.X_I_Attendance;
-import com.cdsoftware.lirion.payroll.model.MHRProcess;
 
 /**
- * Server process to import attendance markings from a central server's I_Attendance 
- * table to a local I_Attendance table using the iDempiere REST API.
- * The remote server URL is defined by the CDS_AT_BASE_URL system configuration.
- * 
+ * Imports markings from a configured central REST server into local I_Attendance.
+ * Credentials are resolved only at runtime; missing configuration fails closed.
+ *
  * @author Casa del Software
- * @version 1.0
  */
 @org.adempiere.base.annotation.Process
 public class ImportAttendanceFromServerREST extends SvrProcess {
+    private int p_Attendance_Device;
 
-    private String DEVICE_SN;
-    private String BASE_URL;
-    private String p_BASE_URL;
-    private static final String DEFAULT_DEVICE_SN = "0000000000366";
-    private static final String DEFAULT_BASE_URL = "https://desarrollo.casadelsoftware.com:4988";
-    private String token;
-    private int p_Attendance_Device = 0;
-   
-    /**
-     * Reads the process parameters and initializes the REST base URL.
-     * 
-     * Parameters:
-     * - HR_AttendanceDevices_ID: Target device to synchronize markings from.
-     */
     @Override
     protected void prepare() {
-    	ProcessInfoParameter[] para = getParameter();
-    	for (int i = 0; i < para.length; i++)
-		{
-			if (log.isLoggable(Level.FINE)) log.fine("prepare - " + para[i]);
-			String name = para[i].getParameterName();
-			if (para[i].getParameter() == null && para[i].getParameter_To() == null)
-				;
-			else if (name.equals("HR_AttendanceDevices_ID"))
-				p_Attendance_Device = para[i].getParameterAsInt();
-			System.out.println("Obtained Parameter: " + p_Attendance_Device);
-		}
-        p_BASE_URL = MSysConfig.getValue("CDS_AT_BASE_URL", DEFAULT_BASE_URL, getAD_Client_ID());
-        
-        if (p_BASE_URL == null || p_BASE_URL.isEmpty()) {
-        	p_BASE_URL = DEFAULT_BASE_URL ;
+        for (ProcessInfoParameter parameter : getParameter()) {
+            if ("HR_AttendanceDevices_ID".equals(parameter.getParameterName())
+                    && parameter.getParameter() != null)
+                p_Attendance_Device = parameter.getParameterAsInt();
         }
-        if (p_BASE_URL.endsWith("/") || p_BASE_URL.endsWith("\\")) {
-        	p_BASE_URL = p_BASE_URL.replaceFirst("[/\\\\]$", "");
-        }
-        BASE_URL = p_BASE_URL + "/api/v1";
     }
 
-    /**
-     * Executes the REST synchronization. Authenticates, queries the remote server, 
-     * and persists records locally.
-     * 
-     * @return summary message.
-     * @throws Exception if connection or processing fails.
-     */
     @Override
     protected String doIt() throws Exception {
-        // Borrar todos los datos existentes en la tabla i_attendance
-        //clearAttendanceTable();
-    	// Obtener el DEVICE_SN
-    	if (p_Attendance_Device > 0) {
-    	    X_HR_AttendanceDevices attendanceDevice = new X_HR_AttendanceDevices(Env.getCtx(), p_Attendance_Device, get_TrxName());
-    	    DEVICE_SN = attendanceDevice.getDevice_SN();
-    	    System.out.println("Obtained DEVICE_SN: " + DEVICE_SN);
-    	} else {
-    	    DEVICE_SN = DEFAULT_DEVICE_SN;
-    	    System.out.println("Using default DEVICE_SN: " + DEVICE_SN);
-    	}
-        // Autenticación
-        authenticate();
+        int clientId = getAD_Client_ID();
+        int orgId = Env.getAD_Org_ID(getCtx());
+        MRole role = MRole.getDefault(getCtx(), false);
+        if (clientId <= 0 || !role.isClientAccess(clientId, true)
+                || !role.isOrgAccess(orgId, true)
+                || !role.isTableAccess(X_I_Attendance.Table_ID, false))
+            throw new SecurityException("Attendance REST: acceso local no autorizado.");
 
-        // Leer datos desde el servidor remoto
-        JSONArray remoteData = queryRemoteAttendanceData(DEVICE_SN);
-
-        if (remoteData != null) {
-            // Guardar datos en la tabla i_attendance local
-            processAndSaveData(remoteData);
-        }
-
-        return "Proceso completado satisfactoriamente.";
-    }
-
-    /**
-     * Clears the local I_Attendance table. Currently disabled in doIt().
-     */
-    private void clearAttendanceTable() {
-        String sql = "DELETE FROM i_attendance";
-        DB.executeUpdate(sql, get_TrxName());
-    }
-
-    /**
-     * Authenticates against the remote server's /auth/tokens endpoint 
-     * and retrieves the Bearer token.
-     * 
-     * @throws Exception if authentication fails.
-     */
-    private void authenticate() throws Exception {
-        String authUrl = BASE_URL + "/auth/tokens";
-        HttpURLConnection connection = (HttpURLConnection) new URL(authUrl).openConnection();
-        connection.setRequestMethod("POST");
-        connection.setRequestProperty("Content-Type", "application/json");
-        connection.setDoOutput(true);
-
-        JSONObject authRequest = new JSONObject();
-        authRequest.put("userName", "SuperUser");
-        authRequest.put("password", "REDACTED_CREDENTIAL");
-
-        JSONObject parameters = new JSONObject();
-        parameters.put("clientId", 1000001);
-        parameters.put("roleId", 1000003);
-        parameters.put("organizationId", 0);
-        parameters.put("warehouseId", 0);
-        parameters.put("language", "en_US");
-
-        authRequest.put("parameters", parameters);
-
-        OutputStream os = connection.getOutputStream();
-        os.write(authRequest.toString().getBytes());
-        os.flush();
-
-        int responseCode = connection.getResponseCode();
-        System.out.println("Auth response code: " + responseCode);
-
-        if (responseCode == HttpURLConnection.HTTP_OK) {
-            BufferedReader br = new BufferedReader(new InputStreamReader(connection.getInputStream()));
-            StringBuilder response = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) {
-                response.append(line);
-            }
-            JSONObject responseJson = new JSONObject(response.toString());
-            token = responseJson.getString("token");
-            System.out.println("Token: " + token);
+        AttendanceRestConfig config = AttendanceRestConfig.load(clientId,
+                key -> MSysConfig.getValue(key, "", clientId, orgId), System::getenv);
+        String deviceSn;
+        if (p_Attendance_Device > 0) {
+            X_HR_AttendanceDevices device = new X_HR_AttendanceDevices(getCtx(), p_Attendance_Device, get_TrxName());
+            if (device.get_ID() <= 0 || !device.isActive() || device.getAD_Client_ID() != clientId
+                    || !role.isOrgAccess(device.getAD_Org_ID(), false)
+                    || !role.isTableAccess(X_HR_AttendanceDevices.Table_ID, true)
+                    || !role.isRecordAccess(X_HR_AttendanceDevices.Table_ID, device.get_ID(), true))
+                throw new SecurityException("Attendance REST: dispositivo no autorizado.");
+            deviceSn = config.validateDevice(device.getDevice_SN());
         } else {
-            BufferedReader br = new BufferedReader(new InputStreamReader(connection.getErrorStream()));
-            StringBuilder response = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) {
-                response.append(line);
+            deviceSn = config.validateDevice(config.deviceSerial);
+        }
+
+        // No authentication or external connection before local scope and configuration checks.
+        String token = authenticate(config);
+        JSONArray remoteData = queryRemoteAttendanceData(config, deviceSn, token);
+        for (int i = 0; i < remoteData.length(); i++) {
+            try {
+                JSONObject row = remoteData.getJSONObject(i);
+                if (!deviceSn.equals(row.optString("Device_SN", "")))
+                    throw new IllegalArgumentException("Unexpected device");
+                saveAttendanceData(row);
+            } catch (RuntimeException failure) {
+                // Never log the remote record, which may contain employee and biometric data.
+                throw new IllegalStateException("Attendance REST: no se pudo guardar el registro " + (i + 1)
+                        + " (" + failure.getClass().getSimpleName() + ").");
             }
-            System.err.println("Authentication failed: " + response.toString());
-            throw new Exception("Authentication failed");
+        }
+        return "Proceso completado satisfactoriamente. Registros: " + remoteData.length();
+    }
+
+    private static HttpURLConnection open(AttendanceRestConfig config, String endpoint, String method)
+            throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) config.endpoint(endpoint).toURL().openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(60000);
+        connection.setRequestMethod(method);
+        connection.setRequestProperty("Accept", "application/json");
+        return connection;
+    }
+
+    private static String readBody(HttpURLConnection connection) throws Exception {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                connection.getInputStream(), StandardCharsets.UTF_8))) {
+            StringBuilder body = new StringBuilder();
+            char[] buffer = new char[8192];
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                if (body.length() + count > 32 * 1024 * 1024)
+                    throw new IllegalStateException("Attendance REST: respuesta demasiado grande.");
+                body.append(buffer, 0, count);
+            }
+            return body.toString();
         }
     }
 
-    /**
-     * Queries the remote server for I_Attendance records filtered by Device_SN.
-     * 
-     * @param deviceSn the serial number of the device to query.
-     * @return JSONArray of remote records or null on failure.
-     */
-    private JSONArray queryRemoteAttendanceData(String deviceSn) {
+    private static String authenticate(AttendanceRestConfig config) throws Exception {
+        HttpURLConnection connection = null;
         try {
-        	String url = BASE_URL + "/models/I_Attendance?$filter=Device_SN+eq+'" + DEVICE_SN + "'";
-            HttpURLConnection httpConnection = (HttpURLConnection) new URL(url).openConnection();
-            httpConnection.setRequestMethod("GET");
-            httpConnection.setRequestProperty("Content-Type", "application/json");
-            httpConnection.setRequestProperty("Authorization", "Bearer " + token);
-
-            // Agregar más mensajes de depuración
-            System.out.println("Request URL: " + url);
-            System.out.println("Authorization Header: Bearer " + token);
-
-            int responseCode = httpConnection.getResponseCode();
-            System.out.println("Query response code: " + responseCode);
-
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-                BufferedReader br = new BufferedReader(new InputStreamReader(httpConnection.getInputStream()));
-                StringBuilder response = new StringBuilder();
-                String line;
-                while ((line = br.readLine()) != null) {
-                    response.append(line);
-                }
-                httpConnection.disconnect();
-
-                String jsonResponse = response.toString();
-                System.out.println("Response from server: " + jsonResponse); // Imprimir respuesta completa del servidor
-
-                // Parsear el JSONObject y obtener el JSONArray de "records"
-                JSONObject responseObject = new JSONObject(jsonResponse);
-                if (responseObject.has("records")) {
-                    return responseObject.getJSONArray("records");
-                } else {
-                    System.err.println("No 'records' field found in the response");
-                    return null;
-                }
-            } else {
-                BufferedReader br = new BufferedReader(new InputStreamReader(httpConnection.getErrorStream()));
-                StringBuilder response = new StringBuilder();
-                String line;
-                while ((line = br.readLine()) != null) {
-                    response.append(line);
-                }
-                System.err.println("Error querying remote attendance data: " + response.toString());
-                return null;
+            connection = open(config, "/auth/tokens", "POST");
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            connection.setDoOutput(true);
+            byte[] payload = config.authenticationBody().toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(payload);
+            } finally {
+                java.util.Arrays.fill(payload, (byte) 0);
             }
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK)
+                throw new SafeRestException("Attendance REST: autenticación rechazada (HTTP " + status + ").");
+            String token = new JSONObject(readBody(connection)).optString("token", "");
+            if (token.isBlank() || token.indexOf('\r') >= 0 || token.indexOf('\n') >= 0)
+                throw new SafeRestException("Attendance REST: respuesta de autenticación inválida.");
+            return token;
+        } catch (SafeRestException e) {
+            throw e;
         } catch (Exception e) {
-            System.err.println("Error querying remote attendance data");
-            e.printStackTrace();
-            return null;
+            // Remote bodies, URL, credentials and tokens must not appear in process logs.
+            throw new SafeRestException("Attendance REST: fallo de autenticación (" + e.getClass().getSimpleName() + ").");
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 
-    /**
-     * Iterates through the remote JSON array and triggers local saving.
-     * 
-     * @param jsonArray records received from the remote server.
-     */
-    private void processAndSaveData(JSONArray jsonArray) {
+    private static JSONArray queryRemoteAttendanceData(AttendanceRestConfig config, String deviceSn,
+            String token) throws Exception {
+        HttpURLConnection connection = null;
         try {
-            for (int i = 0; i < jsonArray.length(); i++) {
-                JSONObject jsonObject = jsonArray.getJSONObject(i);
-                saveAttendanceData(jsonObject);
-            }
+            connection = open(config, config.markingsEndpoint(deviceSn), "GET");
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK)
+                throw new SafeRestException("Attendance REST: consulta rechazada (HTTP " + status + ").");
+            return new JSONObject(readBody(connection)).getJSONArray("records");
+        } catch (SafeRestException e) {
+            throw e;
         } catch (Exception e) {
-            System.err.println("Error processing and saving data");
-            e.printStackTrace();
+            throw new SafeRestException("Attendance REST: fallo de consulta (" + e.getClass().getSimpleName() + ").");
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 
-    /**
-     * Maps a remote JSON record to a local X_I_Attendance model and saves it.
-     * 
-     * @param jsonObject single remote attendance record.
-     */
+    private static final class SafeRestException extends Exception {
+        private static final long serialVersionUID = 1L;
+        private SafeRestException(String message) { super(message); }
+    }
+
     private void saveAttendanceData(JSONObject jsonObject) {
-        try {
-            System.out.println("Processing JSONObject: " + jsonObject.toString()); // Depurar contenido de JSONObject
-            X_I_Attendance attendance = new X_I_Attendance(Env.getCtx(), 0, get_TrxName());
-
-            // Comprobación de campos presentes
-            attendance.setHR_ClockCode(jsonObject.optString("HR_ClockCode", null));
-            attendance.setFull_Name(jsonObject.optString("Full_Name", null));
-            attendance.setDepartment(jsonObject.optString("Department", null));
-            attendance.setDate_Stamp(parseTimestamp(jsonObject.optString("Date_Stamp", null)));
-            attendance.setTime_Stamp(parseTimestamp(jsonObject.optString("Time_Stamp", null)));
-            attendance.setAttendance_Status(jsonObject.optString("Attendance_Status", null));
-            attendance.setDevice_Name(jsonObject.optString("Device_Name", null));
-            attendance.setDevice_SN(jsonObject.optString("Device_SN", null));
-            attendance.setAuth_Method(jsonObject.optString("Auth_Method", null));
-            attendance.setTemperature(jsonObject.optString("Temperature", null));
-            attendance.setSkin_Temperature(jsonObject.optString("Skin_Temperature", null));
-            attendance.setFace_Mask(jsonObject.optString("Face_Mask", null));
-            attendance.setAuth_Result(jsonObject.optString("Auth_Result", null));
-            attendance.setID_Card(jsonObject.optString("ID_Card", null));
-            attendance.setCard_Reader(jsonObject.optString("Card_Reader", null));
-            attendance.setDirection(jsonObject.optString("Direction", null));
-            attendance.setI_Attendance_UU(jsonObject.optString("uid", null));
-
-            attendance.saveEx();
-        } catch (Exception e) {
-            System.err.println("Error saving attendance data");
-            e.printStackTrace();
-        }
+        X_I_Attendance attendance = new X_I_Attendance(getCtx(), 0, get_TrxName());
+        attendance.setHR_ClockCode(jsonObject.optString("HR_ClockCode", null));
+        attendance.setFull_Name(jsonObject.optString("Full_Name", null));
+        attendance.setDepartment(jsonObject.optString("Department", null));
+        attendance.setDate_Stamp(parseTimestamp(jsonObject.optString("Date_Stamp", null)));
+        attendance.setTime_Stamp(parseTimestamp(jsonObject.optString("Time_Stamp", null)));
+        attendance.setAttendance_Status(jsonObject.optString("Attendance_Status", null));
+        attendance.setDevice_Name(jsonObject.optString("Device_Name", null));
+        attendance.setDevice_SN(jsonObject.optString("Device_SN", null));
+        attendance.setAuth_Method(jsonObject.optString("Auth_Method", null));
+        attendance.setTemperature(jsonObject.optString("Temperature", null));
+        attendance.setSkin_Temperature(jsonObject.optString("Skin_Temperature", null));
+        attendance.setFace_Mask(jsonObject.optString("Face_Mask", null));
+        attendance.setAuth_Result(jsonObject.optString("Auth_Result", null));
+        attendance.setID_Card(jsonObject.optString("ID_Card", null));
+        attendance.setCard_Reader(jsonObject.optString("Card_Reader", null));
+        attendance.setDirection(jsonObject.optString("Direction", null));
+        attendance.setI_Attendance_UU(jsonObject.optString("uid", null));
+        attendance.saveEx();
     }
 
-   
-    /**
-     * Parses a date string from the REST response into a Timestamp.
-     * 
-     * @param dateStr date string in ISO-8601 format (yyyy-MM-dd'T'HH:mm:ss'Z').
-     * @return the resulting Timestamp or null if parsing fails.
-     */
+    // Preserve the existing date interpretation; do not log values from attendance records.
     private Timestamp parseTimestamp(String dateStr) {
+        if (dateStr == null || dateStr.isBlank()) return null;
         try {
-            SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");
-            //dateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
-            Date parsedDate = dateFormat.parse(dateStr);
+            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");
+            format.setLenient(false);
+            Date parsedDate = format.parse(dateStr);
             return new Timestamp(parsedDate.getTime());
         } catch (Exception e) {
-            System.err.println("Error parsing date and time: " + dateStr);
-            e.printStackTrace();
-            return null;
+            throw new IllegalArgumentException("Attendance REST: fecha inválida.");
         }
     }
 }
