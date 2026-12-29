@@ -115,6 +115,7 @@ com.cdsoftware.attendance.test/src
                 │   ├── AttendanceImportContextTest.java
                 │   ├── AttendanceMarkTimeMapperTest.java
                 │   ├── AttendanceRestConfigTest.java
+                │   ├── CalculateExtraHourTest.java
                 │   └── ImportAttendanceFromAttachmentBioadminTest.java
                 ├── test
                 │   ├── assertion
@@ -136,7 +137,7 @@ Parameters below describe what the Java implementation reads and needs. Actual m
 | Class | Purpose | Main parameters and requirements | Key logic and results |
 | --- | --- | --- | --- |
 | `AddMissingDates` | Generate missing attendance dates or delete empty data. | Generation: `HR_Attendance_ID` or both ends of the `DateFrom` range. Optional `delete` (default false); deletion uses the explicit date range. | Creates missing employee/day lines using employment and shift assignments. Delete mode removes zero-hour lines in the range and all line-less headers for the client, not just the selected header. |
-| `CalculateExtraHour` | Calculate payroll extra hours. | `AttendanceDate`, `C_BPartner_ID`, `Time1`, `Time2` and payroll/attendance context must be usable; also reads `AttendanceDate2`, `HR_Process_ID`, `HR_Attendance_ID`. | Classifies daytime, nighttime, rest-day and Sunday intervals and saves `HR_Attribute` amounts using predefined payroll concept search keys. Requires the corresponding shift and payroll setup. |
+| `CalculateExtraHour` | Calculate payroll extra hours. | `AttendanceDate`, `C_BPartner_ID`, `Time1`, `Time2` and payroll/attendance context must be usable; also reads `AttendanceDate2`, `HR_Process_ID`, `HR_Attendance_ID` and the optional `WorkedMinutes` (minutes already worked on that rest day). | On rest days and Sundays the first eight hours of the day are ordinary rest-day hours and only the remainder is extra time. Classifies daytime, nighttime, rest-day and Sunday intervals and saves `HR_Attribute` amounts using predefined payroll concept search keys. Requires the corresponding shift and payroll setup. |
 | `CompleteAttendance` | Incomplete legacy clock-out estimation. | `Description` is interpreted as a numeric shift ID. | Queries `I_Marking` rows with null `Time2` and compares shift times. The implementation does not assign or save an estimated clock-out; it must not be treated as an operational completion process. |
 | `Create_C_BPartner_Shift` | Assign a shift to employees. | Usable `DateFrom`, `DateTo`, `GH_Shifts_ID`, and employee selection through `C_BPartner_ID` or `GH_Shifts_RG_ID`. `HR_Department_ID` is read but unused. | A supplied group replaces the single-employee selection. Creates dated `HR_C_BPartnerShifts` records and skips assignments detected by its existing-range check. |
 | `ImportAttendance` | Calculate lateness from legacy markings. | `MarkingDate` range is needed. `C_BPartner_ID` is read but not applied as a query filter. | Reads existing `I_Marking` rows, sums shift-hour differences by employee value, marks rows imported and creates absence-hour `HR_Attribute` records. It does not create a manual marking; payroll process and organization IDs are hardcoded. |

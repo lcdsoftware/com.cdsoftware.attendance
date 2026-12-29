@@ -29,7 +29,6 @@ import java.sql.Timestamp;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Properties;
 
 import org.compiere.model.MBPartner;
@@ -70,6 +69,10 @@ public class CalculateExtraHour extends SvrProcess{
 	
 	private int HR_Process_ID;
 	private int HR_Attendance_ID;
+	private int p_WorkedMinutes;
+
+	private static final long ORDINARY_MINUTES = 480;
+	private static final long EXTRA_MINUTES = 180;
 	
 	private static int PA_A_HORAS_EXTRAS_DIURNAS = 0;
 	private static int PA_A_NOV_HORAS_EXTRAS_EXT_DIURNAS= 0;
@@ -96,6 +99,7 @@ public class CalculateExtraHour extends SvrProcess{
 	 * - Time2: The clock-out time marking.
 	 * - HR_Process_ID: The target payroll process ID where attributes will be created.
 	 * - HR_Attendance_ID: The source attendance header record ID.
+	 * - WorkedMinutes: Minutes already worked on that rest day, before Time1.
 	 */
 	@Override
 	protected void prepare() {
@@ -125,6 +129,8 @@ public class CalculateExtraHour extends SvrProcess{
 			}else if (name.equals("HR_Attendance_ID")) {
 				HR_Attendance_ID = para.getParameterAsInt();
 				
+			}else if (name.equals("WorkedMinutes")) {
+				p_WorkedMinutes = para.getParameterAsInt();
 			}
 		}
 		
@@ -146,9 +152,9 @@ public class CalculateExtraHour extends SvrProcess{
 	 * Logic Flow:
 	 * 1. Identifies the employee's shift (GH_Shifts_ID).
 	 * 2. Retrieves shift configuration for the specific day of the week.
-	 * 3. Handles rest day / Sunday logic (full hours as special concepts).
-	 * 4. For working days:
-	 *    - Splits worked hours into diurnal (before 18:00) and nocturnal (after 18:00).
+	 * 3. On rest days and Sundays, the first 8 hours of the day are ordinary hours of that day.
+	 * 4. Everything else is extra time:
+	 *    - Splits it into diurnal (before 18:00) and nocturnal (after 18:00).
 	 *    - Caps extra hours at a standard limit (3 hours / 180 mins) and assigns 
 	 *      remaining time to "extended" extra hour concepts.
 	 * 5. Persists results as MHRAttribute records.
@@ -188,136 +194,58 @@ public class CalculateExtraHour extends SvrProcess{
 		time2WithDay=time2WithDay.plusHours(time2.getHour());
 		time2WithDay=time2WithDay.plusMinutes(time2.getMinute());
 		
-		if(shiftsLine.getTime3().equals(shiftsLine.getTime4())) {
+		boolean restDay = shiftsLine.isRestDay();
+		boolean sunday = restDay && attendanceDate.getDayOfWeek() == DayOfWeek.SUNDAY;
+		if(!restDay && shiftsLine.getTime3().equals(shiftsLine.getTime4())) {
 			LocalDateTime shifttime2=shiftsLine.getTime2().toLocalDateTime();
 		
 			
 			maxDiurnalTime = attendanceDate.withHour(shifttime2.getHour());
 		}
-		//LocalDateTime endOfShiftWithExtraHours = endOfShiftWithDay.plusMinutes(QtyExtraHours.longValue()*60);
-		double maxTotalExtraMinutes = 180.0;
-		Duration duration =Duration.between(time1WithDay, time2WithDay);
-		double extraMinutes = duration.toMinutes();
-		
-		if(isRestDay(attendanceDate.getDayOfWeek(),shift)) {
-			if(attendanceDate.getDayOfWeek().compareTo(DayOfWeek.SUNDAY)==0) {
-				
-				insertExtraHour(C_BPartner_ID,BigDecimal.valueOf(extraMinutes/60.0<=8.0?extraMinutes/60.0:8.0),PA_A_HORAS_DOMINGO_TRABAJADAS,
-						new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-			}else {
-				
-				insertExtraHour(C_BPartner_ID,BigDecimal.valueOf(extraMinutes/60.0<=8.0?extraMinutes/60.0:8.0),PA_A_HORAS_DESCANSO_LABORADO,
-						new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-			}
-			// return "Ok";
-		}
-		
-		
-		if(maxDiurnalTime.compareTo(time1WithDay)>0) {
-		
-			if(maxDiurnalTime.compareTo(time2WithDay)<0) {
-				
-				duration = Duration.between(time1WithDay, maxDiurnalTime);
-
-			}else {
-				if(isRestDay(attendanceDate.getDayOfWeek(),shift)) {
-					duration = Duration.ZERO;
-				}
-			}
-			
-		    double diffDiurnalMinutes = duration.toMinutes();
-		    
-		    
-		    
-		    if(diffDiurnalMinutes>0 && diffDiurnalMinutes <= extraMinutes) {
-		    	if(isRestDay(attendanceDate.getDayOfWeek(),shift)) {
-					if(attendanceDate.getDayOfWeek().compareTo(DayOfWeek.SUNDAY)==0) {
-						
-						insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffDiurnalMinutes>maxTotalExtraMinutes?
-				    			maxTotalExtraMinutes:diffDiurnalMinutes)/60.0),PA_A_NOV_HORAS_EXTRAS_DIURNAS_DOM,
-								new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-					}else {
-						
-						insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffDiurnalMinutes>maxTotalExtraMinutes?
-				    			maxTotalExtraMinutes:diffDiurnalMinutes)/60.0),PA_A_HORAS_EXTRAS_DIURNAS_DES,
-								new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-					}
-					
-				}else {
-					insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffDiurnalMinutes>maxTotalExtraMinutes?
-		    			maxTotalExtraMinutes:diffDiurnalMinutes)/60.0),PA_A_HORAS_EXTRAS_DIURNAS,
-		    			new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-				}
-				
-		    	maxTotalExtraMinutes = maxTotalExtraMinutes - diffDiurnalMinutes;
-		    }
-		    if(maxTotalExtraMinutes<0) {
-		    	time1WithDay= time1WithDay.plusHours(3);
-		    	duration =Duration.between(time1WithDay, time2WithDay);
-		    	if(maxDiurnalTime.compareTo(time2WithDay)<0) {
-					
-					duration = Duration.between(time1WithDay, maxDiurnalTime);
-
-				}
-		    	diffDiurnalMinutes = duration.toMinutes();
-		    	
-		    
-				insertExtraHour(C_BPartner_ID,BigDecimal.valueOf(diffDiurnalMinutes/60.0),PA_A_NOV_HORAS_EXTRAS_EXT_DIURNAS,
-						new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-		    	
-		    }
-		}
-	    
-	    duration = Duration.between(maxDiurnalTime,time2WithDay);
-	    double diffNightTime = duration.toMinutes();
-	    if(diffNightTime>0 && maxTotalExtraMinutes >0) {
-	    	if(isRestDay(attendanceDate.getDayOfWeek(),shift)) {
-				if(attendanceDate.getDayOfWeek().compareTo(DayOfWeek.SUNDAY)==0) {
-					
-					insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffNightTime>maxTotalExtraMinutes?
-			    			maxTotalExtraMinutes:diffNightTime)/60.0),PA_A_HORAS_EXTRAS_NOCT_DOM,
-							new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-				}else {
-					
-					insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffNightTime>maxTotalExtraMinutes?
-			    			maxTotalExtraMinutes:diffNightTime)/60.0),PA_A_HORAS_EXTRAS_NOCT_DES,
-							new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),"Fecha: "+ time1WithDay.toString() );
-				}
-				
-			}else {
-				insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffNightTime>maxTotalExtraMinutes?
-	    			maxTotalExtraMinutes:diffNightTime)/60.0),PA_A_HORAS_EXTRAS_NOCT,new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),
-	    			"Fecha: "+ time1WithDay.toString() );
-			}
-	    }
-	    
-	    if(diffNightTime>maxTotalExtraMinutes) {
-	    	insertExtraHour(C_BPartner_ID,BigDecimal.valueOf((diffNightTime-(maxTotalExtraMinutes>0?
-	    			maxTotalExtraMinutes:0.0))/60.0),PA_A_NOV_HORAS_EXTRAS_EXT_NOCT,new MHRProcess(getCtx(), HR_Process_ID, get_TrxName()),
-	    			"Fecha: "+ time1WithDay.toString() );
-	    }
-	    
-	    
-	    
+		Hours hours = split(time1WithDay, time2WithDay, maxDiurnalTime, restDay, p_WorkedMinutes);
+		MHRProcess payrollProcess = new MHRProcess(getCtx(), HR_Process_ID, get_TrxName());
+		String description = "Fecha: "+ time1WithDay.toString();
+		insertExtraHour(C_BPartner_ID, hours.ordinary, sunday ? PA_A_HORAS_DOMINGO_TRABAJADAS : PA_A_HORAS_DESCANSO_LABORADO, payrollProcess, description);
+		insertExtraHour(C_BPartner_ID, hours.day, sunday ? PA_A_NOV_HORAS_EXTRAS_DIURNAS_DOM : restDay ? PA_A_HORAS_EXTRAS_DIURNAS_DES : PA_A_HORAS_EXTRAS_DIURNAS, payrollProcess, description);
+		insertExtraHour(C_BPartner_ID, hours.extendedDay, PA_A_NOV_HORAS_EXTRAS_EXT_DIURNAS, payrollProcess, description);
+		insertExtraHour(C_BPartner_ID, hours.night, sunday ? PA_A_HORAS_EXTRAS_NOCT_DOM : restDay ? PA_A_HORAS_EXTRAS_NOCT_DES : PA_A_HORAS_EXTRAS_NOCT, payrollProcess, description);
+		insertExtraHour(C_BPartner_ID, hours.extendedNight, PA_A_NOV_HORAS_EXTRAS_EXT_NOCT, payrollProcess, description);
 		return "Ok";
 	}
 
-	/**
-	 * Checks if a specific day is configured as a rest day in the given shift.
-	 * 
-	 * @param dayOfWeek day to check
-	 * @param shift shift configuration
-	 * @return true if it is a rest day
-	 */
-	private boolean isRestDay(DayOfWeek dayOfWeek,MGH_Shifts shift) {
-		List<MGH_ShiftsLine> sl = new Query(getCtx(), MGH_ShiftsLine.Table_Name, "RestDay='Y' AND GH_Shifts_ID="+shift.get_ID(), get_TrxName()).list();
-		
-		for(MGH_ShiftsLine sline : sl){
-			
-			if(dayOfWeek.getValue()==Integer.valueOf(sline.getWeekDay()))
-				return true;
+	static final class Hours {
+		final BigDecimal ordinary;
+		final BigDecimal day;
+		final BigDecimal extendedDay;
+		final BigDecimal night;
+		final BigDecimal extendedNight;
+
+		Hours(long ordinary, long day, long extendedDay, long night, long extendedNight) {
+			this.ordinary = hours(ordinary);
+			this.day = hours(day);
+			this.extendedDay = hours(extendedDay);
+			this.night = hours(night);
+			this.extendedNight = hours(extendedNight);
 		}
-		return false;
+
+		private static BigDecimal hours(long minutes) {
+			return BigDecimal.valueOf(minutes / 60.0);
+		}
+	}
+
+	static Hours split(LocalDateTime start, LocalDateTime end, LocalDateTime nightStart, boolean restDay, long workedMinutes) {
+		long ordinary = restDay ? Math.min(minutes(start, end), Math.max(0, ORDINARY_MINUTES - workedMinutes)) : 0;
+		LocalDateTime extraStart = start.plusMinutes(ordinary);
+		long day = minutes(extraStart, end.isBefore(nightStart) ? end : nightStart);
+		long night = minutes(extraStart.isAfter(nightStart) ? extraStart : nightStart, end);
+		long limit = Math.max(0, EXTRA_MINUTES - Math.max(0, workedMinutes - ORDINARY_MINUTES));
+		long normalDay = Math.min(day, limit);
+		long normalNight = Math.min(night, limit - normalDay);
+		return new Hours(ordinary, normalDay, day - normalDay, normalNight, night - normalNight);
+	}
+
+	private static long minutes(LocalDateTime start, LocalDateTime end) {
+		return Math.max(0, Duration.between(start, end).toMinutes());
 	}
 
 	/**

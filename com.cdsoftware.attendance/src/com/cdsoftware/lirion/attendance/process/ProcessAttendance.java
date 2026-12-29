@@ -382,11 +382,12 @@ public class ProcessAttendance extends SvrProcess{
 				attendanceTime4 = (attendanceTime4 == null? shiftTime4 : attendanceTime4);
 			}
 		}
-		if(attendanceline.getAuthorizationType()==null || "LA".compareTo(attendanceline.getAuthorizationType())!=0)
-			attendanceTime2=shiftTime2;
-
-
 		if(shiftTime1==null || shiftTime2==null ||shiftTime3==null ||shiftTime4==null) return BigDecimal.ZERO;
+
+		boolean restDay = shiftline.isRestDay();
+		boolean workedThroughBreak = attendanceTime1.isBefore(shiftTime2) && attendanceTime2.isAfter(shiftTime2);
+		if((attendanceline.getAuthorizationType()==null || "LA".compareTo(attendanceline.getAuthorizationType())!=0) && (!restDay || workedThroughBreak))
+			attendanceTime2=shiftTime2;
 
 		Duration duration = Duration.between(shiftTime1, attendanceTime1);
 		double diffTime1 = duration.toMinutes();
@@ -402,13 +403,13 @@ public class ProcessAttendance extends SvrProcess{
 
 		BigDecimal diference = BigDecimal.valueOf((diffTime1+diffTime2+diffTime3+diffTime4)/60.0).setScale(2, RoundingMode.UP);
 
-		if(diffTime2< (-29.0) || isRestDay(attendanceTime1.getDayOfWeek(),pShift)) {
+		if(diffTime2< (-29.0) || restDay) {
 			// Trigger extra hour calculation
 			ProcessInfoParameter p1 = new ProcessInfoParameter("HR_Process_ID", attendance.get_Value("HR_Process_ID"),"", "", "");
 			ProcessInfoParameter p2 = new ProcessInfoParameter("C_BPartner_ID", attendanceline.getC_BPartner_ID(),"", "", "");
 			ProcessInfoParameter p3 = new ProcessInfoParameter("AttendanceDate", attendanceline.getAttendanceDate(),"", "", "");
 			ProcessInfoParameter p4 = new ProcessInfoParameter("Time1", Timestamp.valueOf(shiftTime2),"", "", "");
-			if(isRestDay(attendanceTime1.getDayOfWeek(),pShift))
+			if(restDay)
 				p4 = new ProcessInfoParameter("Time1", Timestamp.valueOf(attendanceTime1),"", "", "");
 			ProcessInfoParameter p5 = new ProcessInfoParameter("AttendanceDate2", attendanceline.getAttendanceDate(),"", "", "");
 			ProcessInfoParameter p6 = new ProcessInfoParameter("Time2", Timestamp.valueOf(attendanceTime2),"", "", "");
@@ -434,7 +435,7 @@ public class ProcessAttendance extends SvrProcess{
 			ceh.startProcess(getCtx(), pi, null);
 
 		}
-		if(diffTime3<(-29.0) && (attendanceline.getAuthorizationType()==null || "LA".compareTo(attendanceline.getAuthorizationType())!=0 )) {
+		if(!restDay && diffTime3<(-29.0) && (attendanceline.getAuthorizationType()==null || "LA".compareTo(attendanceline.getAuthorizationType())!=0 )) {
 			// Trigger extra hour calculation
 			ProcessInfoParameter p1 = new ProcessInfoParameter("HR_Process_ID", attendance.get_Value("HR_Process_ID"),"", "", "");
 			ProcessInfoParameter p2 = new ProcessInfoParameter("C_BPartner_ID", attendanceline.getC_BPartner_ID(),"", "", "");
@@ -463,20 +464,21 @@ public class ProcessAttendance extends SvrProcess{
 			ceh.startProcess(getCtx(), pi, null);
 
 		}
-		if(diffTime4<(-29.0) || isRestDay(attendanceTime3.getDayOfWeek(),pShift)) {
+		if(diffTime4<(-29.0) || restDay) {
 			// Trigger extra hour calculation
 			ProcessInfoParameter p1 = new ProcessInfoParameter("HR_Process_ID", attendance.get_Value("HR_Process_ID"),"", "", "");
 			ProcessInfoParameter p2 = new ProcessInfoParameter("C_BPartner_ID", attendanceline.getC_BPartner_ID(),"", "", "");
 			ProcessInfoParameter p3 = new ProcessInfoParameter("AttendanceDate", attendanceline.getAttendanceDate(),"", "", "");
 			ProcessInfoParameter p4 = new ProcessInfoParameter("Time1", Timestamp.valueOf(shiftTime4),"", "", "");
-			if(isRestDay(attendanceTime3.getDayOfWeek(),pShift))
+			if(restDay)
 				p4 = new ProcessInfoParameter("Time1", Timestamp.valueOf(attendanceTime3),"", "", "");
 			ProcessInfoParameter p5 = new ProcessInfoParameter("AttendanceDate2", attendanceline.getAttendanceDate(),"", "", "");
 			ProcessInfoParameter p6 = new ProcessInfoParameter("Time2", Timestamp.valueOf(attendanceTime4),"", "", "");
 			ProcessInfoParameter p7 = new ProcessInfoParameter("HR_Attendance_ID", attendance.get_ID(),"", "", "");
+			ProcessInfoParameter p8 = new ProcessInfoParameter("WorkedMinutes", restDay ? (int) Duration.between(attendanceTime1,attendanceTime2).toMinutes() : 0,"", "", "");
 			ProcessInfo pi = new ProcessInfo("HR_Calulate_Extra_Hour", 0, 0, 0);
 			pi.setAD_Client_ID(getAD_Client_ID());
-			pi.setParameter(new ProcessInfoParameter[]{p1,p2,p3,p4,p5,p6,p7});
+			pi.setParameter(new ProcessInfoParameter[]{p1,p2,p3,p4,p5,p6,p7,p8});
 
 			MProcess process = new Query(getCtx(),MProcess.Table_Name,  "Value = ?", get_TrxName()).setParameters("HR_Calulate_Extra_Hour").first();
 
