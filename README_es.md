@@ -86,3 +86,8 @@ Usar el parámetro `debug` para el modo de depuración, ejemplo:
 ```
 
 Para usar `.\build.bat` en Windows.
+
+
+## REST seguro / Secure REST configuration
+
+La integración requiere una cuenta de servicio, URL HTTPS, contexto remoto y secreto protegido configurados explícitamente. Consulte [configuración segura del proceso REST](docs/attendance-rest-security.md). No inventar datos ni habilitar SuperUser.
