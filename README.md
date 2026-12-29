@@ -86,3 +86,8 @@ Use the parameter `debug` for debug mode example:
 ```
 
 To use `.\build.bat` for windows.
+
+
+## REST seguro / Secure REST configuration
+
+La integración requiere una cuenta de servicio, URL HTTPS, contexto remoto y secreto protegido configurados explícitamente. Consulte [configuración segura del proceso REST](docs/attendance-rest-security.md). No inventar datos ni habilitar SuperUser.
