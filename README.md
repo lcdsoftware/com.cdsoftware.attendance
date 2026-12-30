@@ -181,7 +181,7 @@ Parameters below describe what the Java implementation reads and needs. Actual m
 
 ### Application Dictionary Metadata (2Pack)
 
-The seven deployment packages under `META-INF` contain the current dictionary updates. Their package versions differ from the bundle version. Historical packages in `OLD_2Packs` are retained for reference and should not be reinstalled automatically.
+The eight deployment packages under `META-INF` contain the current dictionary updates. Their package versions differ from the bundle version. Historical packages in `OLD_2Packs` are retained for reference and should not be reinstalled automatically.
 
 | Package | Purpose and dictionary content |
 | --- | --- |
@@ -192,6 +192,7 @@ The seven deployment packages under `META-INF` contain the current dictionary up
 | `2Pack_4.0.1_Mantenimiento.zip` | Maintenance SQL, menu changes and package-export metadata. |
 | `2Pack_4.0.2_UpdateProcessADDMissingDate.zip` | Updates `AddMissingDates` process parameters and references. |
 | `2Pack_4.0.3_AttendanceOnPayrollAttribute.zip` | Adds the `HR_Attendance_ID` column to `HR_Attribute`, which `ProcessAttendance` and `CalculateExtraHour` need. If the column was created by hand, it keeps the column and its data and only replaces its dictionary UUID. |
+| `2Pack_4.0.4_RequestTypeOnAttendanceView.zip` | Adds the `RequestType` column to the `HR_AttendanceLine_V` view, which the Attendance window and the attendance detail report read. It is always empty, because `R_RequestType` no longer tells which requests belong to attendance. A view that already has the column is not changed. |
 
 The remaining annotated process classes have no matching class entry in these bundled `PackOut.xml` files. Check existing dictionary registration or configure it explicitly before exposing them to users. `OSGI-INF/*.xml` files register components, and the test fragment's `xml-invoice.xml` is a test resource; neither belongs in the 2Pack inventory.
 
